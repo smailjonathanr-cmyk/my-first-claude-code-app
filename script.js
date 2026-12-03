@@ -4,5 +4,5 @@ const message = document.getElementById("message");
 
 // When the button is clicked, show the congratulations text
 button.addEventListener("click", function () {
-  message.textContent = "Congratulations! You've successfully updated and published your website using Claude Code!";
+  message.textContent = "Jon, you've learned enough...now head to bed.";
 });
