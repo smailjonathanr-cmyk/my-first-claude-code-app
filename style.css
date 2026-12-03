@@ -29,22 +29,22 @@ p {
   color: #4b5563;
 }
 
-/* The big blue button */
+/* The big green button */
 button {
   margin-top: 24px;
   padding: 18px 48px;
   font-size: 1.5rem;
   font-weight: bold;
   color: #ffffff;
-  background-color: #2563eb;
+  background-color: #16a34a;
   border: none;
   border-radius: 12px;
   cursor: pointer;
 }
 
-/* Slightly darker blue when the mouse is over the button */
+/* Slightly darker green when the mouse is over the button */
 button:hover {
-  background-color: #1d4ed8;
+  background-color: #15803d;
 }
 
 /* The congratulations message */
