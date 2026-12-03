@@ -1,0 +1,7 @@
+# Claude Code's own settings for this folder (not part of the website)
+.claude/
+
+# Hidden files Windows and Mac create on their own
+Thumbs.db
+desktop.ini
+.DS_Store
