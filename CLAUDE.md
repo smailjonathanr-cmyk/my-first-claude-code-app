@@ -2,9 +2,9 @@
 
 A simple practice website built with plain HTML, CSS, and JavaScript. No frameworks, build step, or npm dependencies. It reads data from a Supabase database using the browser's built-in `fetch`.
 
-- `index.html`: page content (heading, sentence, button, message spot, Contacts section)
+- `index.html`: page content (heading, sentence, button, message spot, Contacts section, Add a Contact section)
 - `style.css`: look and layout (pink theme), including the phone layout
-- `script.js`: shows the message when the button is clicked, and loads the contacts from Supabase
+- `script.js`: shows the message when the button is clicked, loads the contacts from Supabase, and handles sign-in and the Add Contact form
 
 The owner is a beginner. Keep things simple and briefly explain each step in plain language.
 
@@ -18,13 +18,18 @@ The owner is a beginner. Keep things simple and briefly explain each step in pla
 ## Supabase database
 
 - **Project:** `my-first-database-app`. The Project URL is in `script.js` (`SUPABASE_URL`).
-- **Table:** `public.contacts` with columns `id`, `created_at`, `name`.
+- **Table:** `public.contacts` with columns `id`, `created_at`, `name`, `added_by` (uuid, default `auth.uid()`, foreign key to `auth.users`, `on delete set null`).
+- **Constraint:** `contacts_name_length` requires 1 to 100 characters after trimming spaces, tabs and line breaks.
 - The website reads names with `GET {SUPABASE_URL}/rest/v1/contacts?select=name&order=created_at.asc`, sending only the **publishable key** (`sb_publishable_...`) in the `apikey` header. That key is public by design and is already in `script.js`.
 - **Security (keep it this way):**
   - Row Level Security stays **enabled** on `contacts`.
-  - The `anon` role has `SELECT` only. `INSERT`, `UPDATE` and `DELETE` are revoked.
-  - One RLS policy, "Website visitors can read contacts", allows `SELECT` to `anon` with `using (true)`.
+  - `anon` (visitors) has `SELECT` only. Policy "Website visitors can read contacts": `SELECT` to `anon`, `using (true)`.
+  - `authenticated` (signed-in users) has `SELECT` and `INSERT` only. No `UPDATE`, `DELETE`, `TRUNCATE`, `REFERENCES` or `TRIGGER` for either role.
+  - Policy "Signed-in users can read contacts": `SELECT` to `authenticated`, `using (true)`.
+  - Policy "Signed-in users can add contacts as themselves": `INSERT` to `authenticated`, `with check (added_by = (select auth.uid()))`.
+  - **Public sign-ups are disabled** and anonymous sign-ins are off. Accounts are created only by the owner in Supabase (Authentication → Users). This is what keeps inserts from being open to the public: never re-enable sign-ups or anonymous sign-ins without changing the insert policy.
   - The table is publicly readable, so it should hold practice data only.
+- **Adding contacts from the website:** the owner signs in with email + password (`POST /auth/v1/token?grant_type=password`). The returned access token is kept in memory only (a page refresh signs out) and sent as `Authorization: Bearer` on `POST /rest/v1/contacts`. Claude never types or asks for the owner's password; the owner tests sign-in themselves.
 - Names added in Supabase appear on the live site on the next page load. No commit or deploy is needed for data changes.
 - SQL changes are made by the owner in the Supabase SQL Editor. Claude gives them the SQL and explains it.
 
@@ -42,4 +47,5 @@ Git's name and email are already set for this project only (local git config).
 ## Never
 
 - Put credentials, tokens, or other secrets in this repository. It is public. This includes the Supabase secret key (`sb_secret_...`), the legacy `service_role` key, and the database password. Only the publishable key belongs in the code.
-- Disable RLS or give `anon` write access to the database.
+- Disable RLS, give `anon` write access, give anyone `UPDATE`/`DELETE`, or create an insert policy that isn't limited to signed-in users acting as themselves.
+- Ask for, type, or store the owner's Supabase account password.

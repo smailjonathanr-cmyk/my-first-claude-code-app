@@ -25,6 +25,35 @@
         <li>Loading contacts…</li>
       </ul>
     </section>
+
+    <!-- Add a new contact (you must sign in first) -->
+    <section class="add-contact">
+      <h2>Add a Contact</h2>
+
+      <!-- Shown while signed OUT -->
+      <form id="sign-in-form" class="small-form">
+        <p class="hint">Sign in to add contacts.</p>
+        <label for="email">Email</label>
+        <input id="email" type="email" autocomplete="username" required>
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="current-password" required>
+        <button type="submit">Sign In</button>
+      </form>
+
+      <!-- Shown while signed IN -->
+      <form id="add-contact-form" class="small-form" hidden>
+        <p class="hint">
+          Signed in as <span id="signed-in-email"></span> ·
+          <button type="button" id="sign-out-button" class="link-button">Sign out</button>
+        </p>
+        <label for="contact-name">Contact Name</label>
+        <input id="contact-name" type="text" maxlength="100" required>
+        <button type="submit">Add Contact</button>
+      </form>
+
+      <!-- Success or error messages for the forms -->
+      <p id="form-status" class="form-status" role="status"></p>
+    </section>
   </main>
 
   <!-- Load the JavaScript (what happens when you click) -->
