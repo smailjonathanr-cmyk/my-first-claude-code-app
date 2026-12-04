@@ -78,6 +78,34 @@ button:hover {
   font-size: 1.1rem;
 }
 
+/* Rows that have a Delete button: keep the name centered, button on the right */
+.contacts li.has-delete {
+  position: relative;
+  padding-left: 96px;
+  padding-right: 96px;
+}
+
+/* The small Delete button next to your own contacts */
+.delete-button {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  margin: 0;
+  padding: 4px 12px;
+  font-size: 0.9rem;
+  font-weight: bold;
+  width: auto;
+  color: #b91c1c;
+  background-color: #ffffff;
+  border: 1px solid #fca5a5;
+  border-radius: 6px;
+}
+
+.delete-button:hover {
+  background-color: #fee2e2;
+}
+
 /* The "Add a Contact" section */
 .add-contact {
   margin-top: 40px;

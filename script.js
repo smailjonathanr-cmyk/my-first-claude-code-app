@@ -20,6 +20,13 @@ const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_Ai7bUIbpIZEvLaZMG_vcDw_b8-QQ0uW
 
 const contactsList = document.getElementById("contacts-list");
 
+// Sign-in state (filled in when you sign in, cleared when you sign out).
+// accessToken: the temporary "pass" Supabase gives us after signing in.
+//   It's only kept in memory, so refreshing the page signs you out.
+// currentUserId: your account's ID, used to decide which names get a Delete button.
+let accessToken = null;
+let currentUserId = null;
+
 // Show one line of text in the list (used for loading, empty, and error messages)
 function showListMessage(text) {
   contactsList.innerHTML = "";
@@ -28,11 +35,11 @@ function showListMessage(text) {
   contactsList.appendChild(item);
 }
 
-// Ask Supabase for the names, oldest first, then put them on the page
+// Ask Supabase for the contacts, oldest first, then put them on the page
 async function loadContacts() {
   try {
     const response = await fetch(
-      SUPABASE_URL + "/rest/v1/contacts?select=name&order=created_at.asc",
+      SUPABASE_URL + "/rest/v1/contacts?select=id,name,added_by&order=created_at.asc",
       { headers: { apikey: SUPABASE_PUBLISHABLE_KEY } }
     );
 
@@ -50,7 +57,26 @@ async function loadContacts() {
     contactsList.innerHTML = "";
     contacts.forEach(function (contact) {
       const item = document.createElement("li");
-      item.textContent = contact.name; // textContent keeps names as plain text
+
+      const nameText = document.createElement("span");
+      nameText.textContent = contact.name; // textContent keeps names as plain text
+      item.appendChild(nameText);
+
+      // Only show Delete when you're signed in AND you added this contact.
+      // (Supabase's RLS rule enforces this too, on the server.)
+      if (currentUserId && contact.added_by === currentUserId) {
+        const deleteButton = document.createElement("button");
+        deleteButton.type = "button";
+        deleteButton.className = "delete-button";
+        deleteButton.textContent = "Delete";
+        deleteButton.setAttribute("aria-label", "Delete " + contact.name.trim());
+        deleteButton.addEventListener("click", function () {
+          deleteContact(contact);
+        });
+        item.classList.add("has-delete");
+        item.appendChild(deleteButton);
+      }
+
       contactsList.appendChild(item);
     });
   } catch (error) {
@@ -59,18 +85,64 @@ async function loadContacts() {
   }
 }
 
+// Delete one contact (only works for contacts you added)
+async function deleteContact(contact) {
+  const name = contact.name.trim();
+  if (!confirm('Are you sure you want to delete "' + name + '"?')) {
+    return; // you clicked Cancel
+  }
+
+  setStatus("Deleting…", false);
+
+  try {
+    const response = await fetch(
+      SUPABASE_URL + "/rest/v1/contacts?id=eq." + encodeURIComponent(contact.id),
+      {
+        method: "DELETE",
+        headers: {
+          apikey: SUPABASE_PUBLISHABLE_KEY,
+          Authorization: "Bearer " + accessToken, // proves who is signed in
+          Prefer: "return=representation", // send back what was deleted
+        },
+      }
+    );
+
+    if (!response.ok) {
+      const problem = await response.json().catch(function () { return {}; });
+      console.error("Delete error:", problem);
+
+      if (problem.code && problem.code.startsWith("PGRST3")) {
+        showSignedOut();
+        setStatus("Your sign-in expired. Please sign in again.", true);
+      } else {
+        setStatus("Couldn't delete that contact. Please try again.", true);
+      }
+      return;
+    }
+
+    // If RLS didn't allow it, Supabase deletes nothing and sends back an empty list
+    const deleted = await response.json();
+    if (deleted.length === 0) {
+      setStatus('"' + name + '" could not be deleted. You can only delete contacts you added.', true);
+    } else {
+      setStatus('Deleted "' + name + '".', false);
+    }
+
+    await loadContacts(); // refresh the list
+  } catch (error) {
+    console.error("Delete error:", error);
+    setStatus("Couldn't reach Supabase. Please try again.", true);
+  }
+}
+
 loadContacts();
 
 // ---------------------------------------------------------------
 // Signing in and adding a contact
 // ---------------------------------------------------------------
-// Only signed-in users may add contacts. Supabase's Row Level
+// Only signed-in users may add (and delete their own) contacts. Supabase's Row Level
 // Security checks this on the server, so it can't be skipped by
 // changing this file.
-
-// The temporary "pass" Supabase gives us after signing in.
-// It's only kept in memory, so refreshing the page signs you out.
-let accessToken = null;
 
 const signInForm = document.getElementById("sign-in-form");
 const emailInput = document.getElementById("email");
@@ -96,8 +168,10 @@ function showSignedIn(email) {
 
 function showSignedOut() {
   accessToken = null;
+  currentUserId = null;
   signInForm.hidden = false;
   addContactForm.hidden = true;
+  loadContacts(); // redraw the list without Delete buttons
 }
 
 // 1. Sign in: send email + password to Supabase, get back an access token
@@ -124,7 +198,9 @@ signInForm.addEventListener("submit", async function (event) {
 
     const data = await response.json();
     accessToken = data.access_token;
+    currentUserId = data.user.id;
     showSignedIn(data.user.email);
+    loadContacts(); // redraw the list so your Delete buttons appear
     setStatus("Signed in. You can add contacts now.", false);
     contactNameInput.focus();
   } catch (error) {
