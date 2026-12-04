@@ -23,9 +23,13 @@ const contactsList = document.getElementById("contacts-list");
 // Sign-in state (filled in when you sign in, cleared when you sign out).
 // accessToken: the temporary "pass" Supabase gives us after signing in.
 //   It's only kept in memory, so refreshing the page signs you out.
-// currentUserId: your account's ID, used to decide which names get a Delete button.
+// currentUserId: your account's ID, used to decide which names get Delete/Edit buttons.
 let accessToken = null;
 let currentUserId = null;
+
+// The contacts we last loaded, and which one (if any) is being edited right now
+let lastContacts = [];
+let editingId = null;
 
 // Show one line of text in the list (used for loading, empty, and error messages)
 function showListMessage(text) {
@@ -47,41 +51,161 @@ async function loadContacts() {
       throw new Error("Supabase answered with status " + response.status);
     }
 
-    const contacts = await response.json();
-
-    if (contacts.length === 0) {
-      showListMessage("No contacts yet.");
-      return;
-    }
-
-    contactsList.innerHTML = "";
-    contacts.forEach(function (contact) {
-      const item = document.createElement("li");
-
-      const nameText = document.createElement("span");
-      nameText.textContent = contact.name; // textContent keeps names as plain text
-      item.appendChild(nameText);
-
-      // Only show Delete when you're signed in AND you added this contact.
-      // (Supabase's RLS rule enforces this too, on the server.)
-      if (currentUserId && contact.added_by === currentUserId) {
-        const deleteButton = document.createElement("button");
-        deleteButton.type = "button";
-        deleteButton.className = "delete-button";
-        deleteButton.textContent = "Delete";
-        deleteButton.setAttribute("aria-label", "Delete " + contact.name.trim());
-        deleteButton.addEventListener("click", function () {
-          deleteContact(contact);
-        });
-        item.classList.add("has-delete");
-        item.appendChild(deleteButton);
-      }
-
-      contactsList.appendChild(item);
-    });
+    lastContacts = await response.json();
+    renderContacts();
   } catch (error) {
     console.error("Could not load contacts:", error);
     showListMessage("Sorry, the contacts couldn't be loaded right now.");
+  }
+}
+
+// Small helper: make a button with a label, a style, and a click action
+function makeButton(label, className, ariaLabel, onClick) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = className;
+  button.textContent = label;
+  button.setAttribute("aria-label", ariaLabel);
+  button.addEventListener("click", onClick);
+  return button;
+}
+
+// Draw the list from lastContacts (no trip to Supabase needed)
+function renderContacts() {
+  if (lastContacts.length === 0) {
+    showListMessage("No contacts yet.");
+    return;
+  }
+
+  contactsList.innerHTML = "";
+  lastContacts.forEach(function (contact) {
+    const item = document.createElement("li");
+    const name = contact.name.trim();
+
+    // Only your own contacts get buttons, and only while you're signed in.
+    // (Supabase's RLS rules enforce this too, on the server.)
+    const isMine = currentUserId && contact.added_by === currentUserId;
+
+    if (isMine && contact.id === editingId) {
+      // EDIT MODE: a text box with Save and Cancel
+      item.classList.add("editing");
+
+      const input = document.createElement("input");
+      input.type = "text";
+      input.className = "edit-input";
+      input.value = name;
+      input.maxLength = 100;
+      input.setAttribute("aria-label", "New name for " + name);
+      input.addEventListener("keydown", function (event) {
+        if (event.key === "Enter") saveEdit(contact, input.value);
+        if (event.key === "Escape") cancelEdit();
+      });
+
+      item.appendChild(input);
+      item.appendChild(makeButton("Save", "save-button", "Save new name", function () {
+        saveEdit(contact, input.value);
+      }));
+      item.appendChild(makeButton("Cancel", "small-outline-button", "Cancel editing", cancelEdit));
+      contactsList.appendChild(item);
+      input.focus();
+      input.select();
+      return;
+    }
+
+    // NORMAL MODE: the name, plus Delete and Edit for your own contacts
+    const nameText = document.createElement("span");
+    nameText.className = "contact-name";
+    nameText.textContent = contact.name; // textContent keeps names as plain text
+    item.appendChild(nameText);
+
+    if (isMine) {
+      const actions = document.createElement("span");
+      actions.className = "row-actions";
+      actions.appendChild(makeButton("Delete", "delete-button", "Delete " + name, function () {
+        deleteContact(contact);
+      }));
+      actions.appendChild(makeButton("Edit", "small-outline-button", "Edit " + name, function () {
+        startEdit(contact);
+      }));
+      item.classList.add("has-actions");
+      item.appendChild(actions);
+    }
+
+    contactsList.appendChild(item);
+  });
+}
+
+// Switch one row into edit mode
+function startEdit(contact) {
+  editingId = contact.id;
+  renderContacts();
+}
+
+// Leave edit mode without saving
+function cancelEdit() {
+  editingId = null;
+  renderContacts();
+}
+
+// Save the new name (only works for contacts you added)
+async function saveEdit(contact, newValue) {
+  const oldName = contact.name.trim();
+  const newName = newValue.trim(); // remove extra spaces/line breaks
+
+  if (newName === "") {
+    setStatus("Please type a name first.", true);
+    return;
+  }
+  if (newName === contact.name) {
+    cancelEdit(); // nothing changed
+    return;
+  }
+
+  setStatus("Saving…", false);
+
+  try {
+    const response = await fetch(
+      SUPABASE_URL + "/rest/v1/contacts?id=eq." + encodeURIComponent(contact.id),
+      {
+        method: "PATCH", // PATCH = change part of a row
+        headers: {
+          apikey: SUPABASE_PUBLISHABLE_KEY,
+          Authorization: "Bearer " + accessToken, // proves who is signed in
+          "Content-Type": "application/json",
+          Prefer: "return=representation", // send back what was changed
+        },
+        body: JSON.stringify({ name: newName }), // ONLY the name is sent
+      }
+    );
+
+    if (!response.ok) {
+      const problem = await response.json().catch(function () { return {}; });
+      console.error("Edit error:", problem);
+
+      if (problem.code && problem.code.startsWith("PGRST3")) {
+        showSignedOut();
+        setStatus("Your sign-in expired. Please sign in again.", true);
+      } else if (problem.code === "23514") {
+        setStatus("Names must be 1 to 100 characters.", true);
+      } else {
+        setStatus("Couldn't save that change. Please try again.", true);
+      }
+      return;
+    }
+
+    // If RLS didn't allow it, Supabase changes nothing and sends back an empty list
+    const changed = await response.json();
+    if (changed.length === 0) {
+      setStatus('"' + oldName + '" could not be edited. You can only edit contacts you added.', true);
+    } else {
+      setStatus('Renamed "' + oldName + '" to "' + newName + '".', false);
+    }
+
+    editingId = null;
+    await loadContacts(); // refresh the list
+  } catch (error) {
+    console.error("Edit error:", error);
+    setStatus("Couldn't reach Supabase. Please try again.", true);
   }
 }
 
@@ -140,7 +264,7 @@ loadContacts();
 // ---------------------------------------------------------------
 // Signing in and adding a contact
 // ---------------------------------------------------------------
-// Only signed-in users may add (and delete their own) contacts. Supabase's Row Level
+// Only signed-in users may add (and edit or delete their own) contacts. Supabase's Row Level
 // Security checks this on the server, so it can't be skipped by
 // changing this file.
 
@@ -169,9 +293,10 @@ function showSignedIn(email) {
 function showSignedOut() {
   accessToken = null;
   currentUserId = null;
+  editingId = null;
   signInForm.hidden = false;
   addContactForm.hidden = true;
-  loadContacts(); // redraw the list without Delete buttons
+  loadContacts(); // redraw the list without Delete/Edit buttons
 }
 
 // 1. Sign in: send email + password to Supabase, get back an access token
